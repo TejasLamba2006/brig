@@ -454,23 +454,44 @@ func TestRemoveAllEndsEachSandboxsBoot(t *testing.T) {
 }
 
 // failingRemoveRuntime is a removeRuntime whose remove of one sandbox fails
-// and leaves it listed.
+// and leaves it there. Once that remove failed, its list leaves the sandbox
+// out, as hull's plain ps does a stopped one, while Exists still finds it.
 type failingRemoveRuntime struct {
 	removeRuntime
-	stuck string
+	stuck  string
+	failed bool
 }
 
 func (r *failingRemoveRuntime) Remove(name string) error {
 	if name == r.stuck {
+		r.failed = true
 		return errors.New("device busy")
 	}
 	return r.removeRuntime.Remove(name)
 }
 
-// A sandbox that rm --all fails to remove, and that the runtime still lists,
+func (r *failingRemoveRuntime) List() ([]runtime.Instance, error) {
+	if !r.failed {
+		return r.list, nil
+	}
+	var out []runtime.Instance
+	for _, in := range r.list {
+		if in.Name != r.stuck && !slices.Contains(r.removed, in.Name) {
+			out = append(out, in)
+		}
+	}
+	return out, nil
+}
+
+func (r *failingRemoveRuntime) Exists(name string) (bool, error) {
+	return name == r.stuck, nil
+}
+
+// A sandbox that rm --all fails to remove, and that the runtime still holds,
 // keeps its boot record, as with brig rm of one: a host agent takes it as
-// its own only by that record, and would refuse a kill of it without. One that
-// was removed loses its record as before.
+// its own only by that record, and would refuse a kill of it without. The
+// prune at the end spares it too, though the runtime's list then leaves it
+// out. One that was removed loses its record as before.
 func TestRemoveAllKeepsTheBootRecordOfASandboxItCouldNotRemove(t *testing.T) {
 	rt := &failingRemoveRuntime{removeRuntime: *twoSandboxes(), stuck: "brig-faker"}
 	removeHost(t, rt)
