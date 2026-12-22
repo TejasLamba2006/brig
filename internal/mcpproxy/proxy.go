@@ -3,6 +3,7 @@ package mcpproxy
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -391,7 +392,32 @@ func (x *exchange) send(r *http.Request, method string, body []byte, value []byt
 		x.fail(VerdictError, http.StatusBadGateway, fmt.Sprintf("mcp server %q is unreachable", srv.Name))
 		return nil, false
 	}
+	resp.Body = &cutBody{ReadCloser: resp.Body, ctx: up.Context()}
 	return resp, true
+}
+
+// cutBody is the body of an upstream answer to a call that ctx can end. It
+// ends cleanly only while ctx is live.
+//
+// Ending the call closes its upstream connection, and closing a TLS
+// connection sends close_notify before it closes the socket. A server that
+// ends its answer when it sees the client go can get the last chunk back in
+// between, to a read that is still waiting. That read reports io.EOF, as for
+// an answer that is complete, and the guest would take the events it has for
+// the whole answer. For an answer with no declared length the two cannot be
+// told apart once ctx is done, so the answer counts as cut. An answer with a
+// Content-Length is cut too, to keep one rule.
+type cutBody struct {
+	io.ReadCloser
+	ctx context.Context
+}
+
+func (b *cutBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF && b.ctx.Err() != nil {
+		err = b.ctx.Err()
+	}
+	return n, err
 }
 
 // credential returns the supplied token when the target has a Source, and
