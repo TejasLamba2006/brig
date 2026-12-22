@@ -104,11 +104,14 @@ type managedLeaser struct {
 	loaded bool
 	// mu guards have and kept: only step's goroutine writes them, through hold
 	// and drop, and the command loop reads them through usable.
-	mu      sync.Mutex
-	have    bool
-	kept    hostlease.ManagedLease
-	backoff time.Duration
-	nextTry time.Time
+	mu   sync.Mutex
+	have bool
+	kept hostlease.ManagedLease
+	// receivedAt is the host's clock when kept was fetched, or zero for a
+	// lease an earlier agent kept, which does not say when it came.
+	receivedAt time.Time
+	backoff    time.Duration
+	nextTry    time.Time
 	// now is set from asked: the next step asks whatever the lease's age. It
 	// stands until a request succeeds, so one that fails is asked again on the
 	// back-off rather than at the lease's half life.
@@ -127,6 +130,19 @@ type managedLeaser struct {
 func grantsAll(l hostlease.ManagedLease) bool {
 	return l.Grants(hostlease.CapabilityReport) && l.Grants(hostlease.CapabilityContain) &&
 		l.Grants(hostlease.CapabilityManage)
+}
+
+// halfLife is when the held lease is renewed. It counts from the host's clock
+// at the receipt, not from the server's IssuedAt: with the host's clock ahead
+// by more than half the lifetime, each fresh lease was already past its half
+// life, and the agent asked for another on every tick. A lease loaded from
+// disk has no time of receipt, so IssuedAt stands in until the next fetch.
+func (m *managedLeaser) halfLife() time.Time {
+	from := m.receivedAt
+	if from.IsZero() {
+		from = m.kept.IssuedAt
+	}
+	return from.Add(m.kept.ExpiresAt.Sub(m.kept.IssuedAt) / 2)
 }
 
 // usable reports whether the gate is open at now, for reports and commands
@@ -186,11 +202,7 @@ func (m *managedLeaser) step(ctx context.Context, now time.Time, rec hostlease.H
 			m.hold(l)
 		}
 	}
-	due := !m.held(now) || m.now
-	if !due {
-		half := m.kept.IssuedAt.Add(m.kept.ExpiresAt.Sub(m.kept.IssuedAt) / 2)
-		due = !now.Before(half)
-	}
+	due := !m.held(now) || m.now || !now.Before(m.halfLife())
 	if !due || now.Before(m.nextTry) {
 		m.note(now)
 		return nil
@@ -208,7 +220,7 @@ func (m *managedLeaser) step(ctx context.Context, now time.Time, rec hostlease.H
 	case err == nil:
 		m.hold(l)
 		m.backoff, m.nextTry, m.failing = 0, time.Time{}, ""
-		m.now = false
+		m.now, m.receivedAt = false, m.deps.Now()
 		if err := m.leases.AcceptManaged(rec.Deployment, l); err != nil {
 			m.logf("could not keep the managed lease: %v", err)
 		}
