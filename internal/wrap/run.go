@@ -1228,7 +1228,7 @@ func (c *Config) Remove() error {
 	if err == nil {
 		c.RemovedHome, c.HomeErr = DropEphemeralHome(c.VMName)
 	}
-	stays := err != nil && sandboxStays(c.Runtime, c.VMName)
+	stays := err != nil && SandboxStays(c.Runtime, c.VMName)
 	// The index entries that name this sandbox: the workspace record and the
 	// slug claim. Both are idempotent. Removal clears them, and so does rm of
 	// a sandbox the runtime reports missing, which removes nothing but
@@ -1260,10 +1260,11 @@ func (c *Config) Remove() error {
 	return err
 }
 
-// sandboxStays reports whether the runtime says that a sandbox it failed to
+// SandboxStays reports whether the runtime says that a sandbox it failed to
 // remove is still there: it says that the sandbox exists, or it lists it. The
 // list alone is not enough, since hull's can leave a stopped sandbox out.
-func sandboxStays(rt runtime.Runtime, vmName string) bool {
+// Remove, and brig rm --all, keep the records of such a sandbox.
+func SandboxStays(rt runtime.Runtime, vmName string) bool {
 	if held, err := sandboxExists(rt, vmName); err == nil && held {
 		return true
 	}

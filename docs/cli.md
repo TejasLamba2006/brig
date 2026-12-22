@@ -341,6 +341,8 @@ each one by ref, sandbox name and state, then asks for confirmation.
   `1`.
 - To confirm in advance, for example in a script, pass `-y` (or `--yes`).
 - If there is nothing to remove, the command asks nothing and exits `0`.
+- A sandbox the runtime cannot remove, and still has, keeps its session, as
+  with `brig rm` of one. Run the command again to retry.
 
 ```bash
 brig rm --all --dry-run

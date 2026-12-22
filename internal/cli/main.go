@@ -3386,11 +3386,20 @@ func removeAll(spelling string, args []string, o removeOpts) error {
 				homesGone++
 			}
 		}
-		wrap.ForgetSandbox(inst.Name)
+		// A sandbox the runtime failed to remove and still holds keeps its
+		// session, network and boot records, as with brig rm of one: they
+		// still describe it, and a host agent takes it as its own only by
+		// its boot record.
+		stays := err != nil && wrap.SandboxStays(rt, inst.Name)
+		if !stays {
+			wrap.ForgetSandbox(inst.Name)
+		}
 		wrap.ForgetSlugClaim(inst.Name)
 		runtime.ForgetPublications(inst.Name)
-		runtime.ForgetBootedNet(inst.Name)
-		wrap.ForgetBoot(inst.Name)
+		if !stays {
+			runtime.ForgetBootedNet(inst.Name)
+			wrap.ForgetBoot(inst.Name)
+		}
 		if err != nil {
 			warnf("could not remove %s: %v", inst.Name, err)
 			continue

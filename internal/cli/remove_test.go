@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brig-sh/brig/internal/runtime"
 	"github.com/brig-sh/brig/internal/wrap"
@@ -449,6 +450,53 @@ func TestRemoveAllEndsEachSandboxsBoot(t *testing.T) {
 		if end, ok := ended[name]; !ok || end.At.IsZero() || !end.Boot.IsZero() {
 			t.Errorf("the ended boot of %s is %+v, %v; want one with a time and no boot record left", name, end, ok)
 		}
+	}
+}
+
+// failingRemoveRuntime is a removeRuntime whose remove of one sandbox fails
+// and leaves it listed.
+type failingRemoveRuntime struct {
+	removeRuntime
+	stuck string
+}
+
+func (r *failingRemoveRuntime) Remove(name string) error {
+	if name == r.stuck {
+		return errors.New("device busy")
+	}
+	return r.removeRuntime.Remove(name)
+}
+
+// A sandbox that rm --all fails to remove, and that the runtime still lists,
+// keeps its boot record, as with brig rm of one: a host agent takes it as
+// its own only by that record, and would refuse a kill of it without. One that
+// was removed loses its record as before.
+func TestRemoveAllKeepsTheBootRecordOfASandboxItCouldNotRemove(t *testing.T) {
+	rt := &failingRemoveRuntime{removeRuntime: *twoSandboxes(), stuck: "brig-faker"}
+	removeHost(t, rt)
+	swap(t, &revokeRoutes, func(string) error { return nil })
+	dir, err := wrap.StateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	blob, err := json.Marshal(map[string]wrap.BootRecord{"brig-faker": {BootedAt: at}, "brig-faker-refactor": {BootedAt: at}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "boots.json"), blob, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = captureStdout(t, func() error { return run([]string{"rm", "--all", "-y"}) })
+	boots := wrap.BootRecords()
+	if b, ok := boots["brig-faker"]; !ok || !b.BootedAt.Equal(at) {
+		t.Errorf("the boot record of the sandbox left running is %+v, %v; want it kept", b, ok)
+	}
+	if _, ok := boots["brig-faker-refactor"]; ok {
+		t.Error("the boot record of a removed sandbox was kept")
 	}
 }
 
