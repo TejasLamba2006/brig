@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-label="brig" shape-rendering="crispEdges">
-  <title>brig</title>
-  <rect width="192" height="192" fill="#0E2233"/>
-  <path d="M48 32h32v128h-32zM80 80h64v32h-64zM112 80h32v80h-32zM80 128h64v32h-64z" fill="#E7A33E"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" aria-label="brig" role="img" shape-rendering="crispEdges" viewBox="0 0 192 192"><title>brig</title><rect width="192" height="192" fill="#0E2233"/><path fill="#E7A33E" d="M48 32h32v128h-32zM80 80h64v32h-64zM112 80h32v80h-32zM80 128h64v32h-64z"/></svg>
