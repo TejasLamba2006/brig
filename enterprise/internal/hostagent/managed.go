@@ -561,8 +561,10 @@ func (m *managedCommander) handleManaged(ctx context.Context, id string, stmt, s
 	// grant less. Nothing is journaled or answered then, so the deployment
 	// delivers the command again once the gate opens. This is asked for every
 	// kind, one that acts on nothing included: all of what follows journals
-	// the command and answers it.
-	if !m.permitted() {
+	// the command and answers it. An exec is the exception, judged in
+	// checkExec: its values are handed out once, so a redelivery could not
+	// run it, and it is answered failed instead.
+	if !m.permitted() && cmd.Kind != hoststmt.ManagedExec {
 		m.logf("did not run managed command %s: the managed lease no longer allows it", id)
 		return
 	}
